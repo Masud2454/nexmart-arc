@@ -4,6 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>NEXMART — Shopping & Bill Payments with Crypto | Built on Arc</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🛒</text></svg>">
   <style>
     html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
     :root {
@@ -235,10 +236,14 @@
         <span class="pill-status" id="netStatus" onclick="switchToArcNetwork()" title="Click to switch to Arc Testnet">Arc Testnet Ready</span>
         <button class="btn btn-connect" id="connectBtn" onclick="connectWallet()">Connect Wallet</button>
         <button class="btn btn-disconnect" id="disconnectBtn" onclick="disconnectWallet()">Disconnect</button>
-        <a class="btn btn-cart" href="https://github.com/Masud2454/nexmart-arc" target="_blank" rel="noopener" style="text-decoration:none;display:inline-flex;align-items:center;">GitHub</a>
+        <a class="btn btn-cart" href="https://github.com/Masud2454" target="_blank" rel="noopener" style="text-decoration:none;display:inline-flex;align-items:center;">GitHub</a>
         <button class="btn btn-cart" onclick="scrollToCheckout()">Cart (<span id="cartCountTop">0</span>)</button>
       </div>
     </header>
+
+    <div style="background:rgba(245,158,11,0.12);border:1px solid rgba(245,158,11,0.45);color:#fcd34d;border-radius:12px;padding:10px 14px;margin-bottom:14px;font-size:0.8rem;">
+      <strong>⚠️ Demo store (Arc Testnet prototype).</strong> Products and brand names are sample listings only. Nothing is sold or shipped, and only free testnet USDC is used. Wallet payment works in the MetaMask or Rabby in-app browser.
+    </div>
 
     <!-- Connected Wallet Strip -->
     <div class="wallet-bar" id="walletBar">
@@ -437,7 +442,6 @@
       <div style="font-size:.8rem;color:#94a3b8;margin-bottom:6px;">DEVELOPER</div>
       <div style="font-size:1.05rem;font-weight:700;color:#f8fafc;">Masud2454</div>
       <a href="https://github.com/Masud2454" target="_blank" rel="noopener" style="display:inline-block;margin-top:10px;padding:8px 16px;border-radius:10px;background:#1e293b;border:1px solid #334155;color:#38bdf8;text-decoration:none;font-weight:600;">GitHub: github.com/Masud2454</a>
-      <a href="https://github.com/Masud2454/nexmart-arc" target="_blank" rel="noopener" style="display:inline-block;margin:10px 0 0 6px;padding:8px 16px;border-radius:10px;background:#1e293b;border:1px solid #334155;color:#38bdf8;text-decoration:none;font-weight:600;">Source code</a>
     </footer>
   </div>
 
@@ -459,8 +463,10 @@
     const ARC_RPC_URL = 'https://rpc.testnet.arc.io';
     const ARC_RPC_FALLBACK = 'https://rpc.testnet.arc.network';
     // Optional: URL of server.js /api/orders (leave '' for browser-only order record)
-    const ORDER_API_URL = '';
-    // Merchant wallet address that receives payments (Arc Testnet).
+    // IMPORTANT: set this to your order-collection endpoint (e.g. a Formspree URL https://formspree.io/f/xxxx)
+    // so delivery details reach the store. If empty, details stay only in the buyer's browser.
+    const ORDER_API_URL = 'https://formspree.io/f/xnpvpyge';
+    // TODO: put YOUR wallet address here (0x + 40 hex chars). Payments are blocked until set.
     const MERCHANT_WALLET_ADDRESS = '0xd16aa337aad3c494ff87c8594fd65783dc3604cf';
     const ARC_EXPLORER_URL = 'https://explorer.testnet.arc.io';
 
@@ -800,6 +806,8 @@
     let currentPage = 1;
     const itemsPerPage = 12;
     let cart = [];
+    try { const saved = JSON.parse(localStorage.getItem('nexmart_cart') || '[]'); if (Array.isArray(saved)) cart = saved.filter(i => i && typeof i.name === 'string' && Number(i.price) > 0); } catch (e) {}
+    let lastOrder = null;
     let selectedBillType = 'Mobile Prepaid Recharge';
     let connectedAddress = null;
     let connectedProvider = null;
@@ -1052,6 +1060,7 @@
       const amt = parseFloat(document.getElementById('swapAmount').value) || 0;
       if (amt <= 0) return showToast('Enter a valid deposit amount.');
       const gained = rate * amt;
+      if (usdcBalance + gained > 1000) return showToast('Demo credit limit is 1,000 Arc USDC. Try a smaller amount.');
       usdcBalance += gained;
       document.getElementById('usdcBalance').textContent = usdcBalance.toFixed(2);
       showToast(`Preview swap: +${gained.toFixed(2)} storefront credit. No funds moved on-chain.`);
@@ -1188,7 +1197,7 @@
       if (!item) return;
       cart.push({ name: item.name, price: item.price });
       updateCartUI();
-      showToast(`Added "${item.name}" to cart!`);
+      showToast(`Added "${item.name}" to cart (${cart.length} item${cart.length > 1 ? 's' : ''}). Tap Cart (top) to checkout.`);
     }
 
     function removeFromCart(index) {
@@ -1213,6 +1222,7 @@
       document.getElementById('cartCountTop').textContent = cart.length;
       document.getElementById('cartCountBottom').textContent = cart.length;
       document.getElementById('cartTotal').textContent = total.toFixed(2);
+      try { localStorage.setItem('nexmart_cart', JSON.stringify(cart)); } catch (e) {}
     }
 
     function scrollToCheckout() {
@@ -1268,12 +1278,22 @@
       } catch (e) {}
     }
     async function submitOrder(order) {
-      if (!ORDER_API_URL) return 'Order saved in this browser only (no order server configured).';
+      if (!ORDER_API_URL) return 'Delivery details were NOT sent to the store (no order server configured). Tap "Copy order summary" below and send it to the seller with your TX hash.';
       try {
-        const res = await fetch(ORDER_API_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(order) });
+        const res = await fetch(ORDER_API_URL, { method: 'POST', headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' }, body: JSON.stringify(order) });
         return res.ok ? 'Order recorded and payment verified by the store server.'
                       : 'Store server could not verify this payment yet. Keep your TX hash.';
       } catch (e) { return 'Store server unreachable. Keep your TX hash.'; }
+    }
+    function orderSummaryText(o) {
+      const lines = o.cart.map(i => `- ${i.name} — ${Number(i.price).toFixed(2)} Arc USDC`).join('\n');
+      return `NEXMART ORDER ${o.orderId}\nTX: ${o.txHash || 'n/a'}\nBuyer wallet: ${o.buyer || 'n/a'}\nTotal: ${o.total.toFixed(2)} Arc USDC\n\nItems:\n${lines}\n\nDeliver to:\n${o.delivery.name}\n${o.delivery.phone}\n${o.delivery.address}\n${o.delivery.city}`;
+    }
+    async function copyOrderSummary() {
+      if (!lastOrder) return showToast('No order to copy yet.');
+      const text = orderSummaryText(lastOrder);
+      try { await navigator.clipboard.writeText(text); showToast('Order summary copied.'); }
+      catch (e) { window.prompt('Copy your order summary:', text); }
     }
     function showReceipt(html) {
       const box = document.getElementById('receiptBox');
@@ -1291,7 +1311,7 @@
       const orderId = 'NXM-' + crypto.getRandomValues(new Uint32Array(1))[0].toString(16).toUpperCase().padStart(8, '0');
       saveOrderLocally({ orderId, mode: 'preview-credit', total, cart: cart.map(i => ({ name: i.name, price: i.price })),
         delivery: { name: f('custName'), phone: f('custPhone'), address: f('custAddress'), city: f('custCity') }, createdAt: new Date().toISOString() });
-      showReceipt(`<strong>🧾 Preview order (${esc(orderId)})</strong><br/>Paid ${total.toFixed(2)} from storefront credit. This is a preview: no on-chain transaction was made.`);
+      showReceipt(`<strong>🧾 Preview order (${esc(orderId)})</strong><br/>Paid ${total.toFixed(2)} from storefront credit. <b>DEMO ORDER:</b> no real payment was made and this order will NOT be shipped. Use "Wallet USDC" for a real Arc Testnet payment.`);
       cart = []; updateCartUI();
       showToast('Preview order placed with storefront credit.');
     }
@@ -1310,7 +1330,7 @@
       if (!provider || typeof provider.request !== 'function') return showToast('Connect your wallet first to pay on Arc Testnet.');
       if (!connectedAddress) {
         await connectWallet();
-        if (!connectedAddress) return;
+        if (!connectedAddress) return showToast('Select your wallet, connect it, then press Pay again.');
       }
       const onArc = await switchToArcNetwork(provider);
       if (!onArc) return showToast('Please switch to Arc Testnet in your wallet.');
@@ -1348,8 +1368,9 @@
           cart = [];
           updateCartUI();
           saveOrderLocally(order);
+          lastOrder = order;
           const note = await submitOrder(order);
-          showReceipt(`<strong>✅ Payment confirmed (${esc(orderId)})</strong><br/>Amount: <strong>${order.total.toFixed(2)} Arc USDC</strong> • From: <span style="font-family:monospace;word-break:break-all;">${esc(connectedAddress)}</span><br/>TX: <span style="font-family:monospace;word-break:break-all;">${esc(txHash)}</span><br/>${link}<br/><em>${esc(note)}</em>`);
+          showReceipt(`<strong>✅ Payment confirmed (${esc(orderId)})</strong><br/>Amount: <strong>${order.total.toFixed(2)} Arc USDC</strong> • From: <span style="font-family:monospace;word-break:break-all;">${esc(connectedAddress)}</span><br/>TX: <span style="font-family:monospace;word-break:break-all;">${esc(txHash)}</span><br/>${link}<br/><em>${esc(note)}</em><br/><button class="btn" style="margin-top:8px;background:#1e293b;color:#38bdf8;" onclick="copyOrderSummary()">Copy order summary</button>`);
           showToast('Payment confirmed on Arc Testnet!');
           refreshOnchainBalance();
         } else if (status === 'failed') {
